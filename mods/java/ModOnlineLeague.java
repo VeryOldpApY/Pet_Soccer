@@ -21,6 +21,7 @@ class ModOnlineLeague {
    static final int _LG_RESULT = 6;
    static final int _LG_PLAY = 7;
    static final int _LG_SKIP = 8;
+   static final int _LG_FORFEIT = 9; // + équipe : le créateur déclare forfait un joueur absent
    // issue d'une commande (LGE_*)
    static final int _LGE_NONE = 0;
    static final int _LGE_UNKNOWN = 1;
@@ -63,6 +64,7 @@ class ModOnlineLeague {
    static int m_nCmd = -1;
    static String m_sCmdCode = "";
    static int m_nCmdKey = 0;
+   static int m_nCmdAnimal = -1; // LG_FORFEIT : équipe du joueur déclaré forfait
    static int m_nCmdGoalsHost = 0;
    static int m_nCmdGoalsGuest = 0;
    static int m_nCmdFirstSeq = 0; // numéro du premier envoi : une réponse à partir de lui confirme la commande
@@ -645,6 +647,13 @@ class ModOnlineLeague {
       Log("journee passee");
    }
 
+   // Le créateur déclare forfait le joueur de cette équipe : l'IA la reprend (MenuOnlineLeague, clic sur un joueur)
+   static void Forfeit(int nAnimal) {
+      m_nCmdAnimal = nAnimal;
+      Command(_LG_FORFEIT);
+      Log("forfait declare pour l'equipe " + nAnimal);
+   }
+
    // MenuChooseTeamColors.OnOK, choix ouvert depuis l'écran de la ligue
    static void OnTeamChosen(int nAnimal, int nClothes) {
       m_bPickTeam = false;
@@ -695,6 +704,9 @@ class ModOnlineLeague {
             break;
          case _LG_PLAY:
             b.putInt(m_nCmd >= 0 ? m_nCmdKey : m_nWaitKey);
+            break;
+         case _LG_FORFEIT:
+            b.put((byte)m_nCmdAnimal);
       }
 
       ModLobby.Send(b);

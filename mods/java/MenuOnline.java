@@ -1,8 +1,9 @@
-// [mod] Écran « en ligne » (ModLobby), voir notes/online.md. Deux états :
-// - hors salon : état du serveur, « créer » un salon ou « rejoindre » celui dont on tape le code, « partie rapide »
-//   (file d'attente d'une partie classée), « ligue » (MenuOnlineLeague), et le classement de l'Elo en ligne à droite ;
-//   « regarder » montre à droite les parties classées et matchs de ligue en cours : on en choisit un avec les flèches
-//   de la ligne « match », et « regarder » (en bas) le charge en spectateur ;
+// [mod] Écran « en ligne » (ModLobby), voir notes/online.md. Trois états :
+// - accueil (hors salon) : la ligne du joueur (rang, Elo, place), le gros bouton vert « partie rapide » (file d'attente
+//   d'une partie classée), puis « entre amis » (« rejoindre » le salon dont on tape le code, « créer » un salon) et
+//   « plus » (« ligue » : MenuOnlineLeague, « regarder ») ; le classement complet est sur le site ;
+// - « regarder » : les deux cadres, à droite les parties classées et matchs de ligue en cours ; on en choisit un avec
+//   les flèches de la ligne « match », « regarder » (en bas) le charge en spectateur, « retour » ramène à l'accueil ;
 // - dans un salon : les deux joueurs et leur équipe, « équipe », « tactique », « prêt » (invité) ou « jouer » (hôte),
 //   stade et durée choisis par l'hôte. En partie classée les deux joueurs se mettent prêts et le match part seul.
 // L'état vient du réseau : l'écran se relit 5 fois par seconde (Tick). Écran généré par mods/ui/make_online_scr.py.
@@ -10,19 +11,34 @@ public class MenuOnline extends SoccerUserInterface {
    static final int _MSG_ROWS = 3;
    static final int _TOP_ROWS = ModLobby._TOP_ROWS;
    static final float _TICK = 0.2F;
+   // éléments du haut de l'écran que l'accueil cache ou montre (leurs enfants suivent)
+   static final String[] _ROOTS = new String[]{"ID_MENU", "ID_FRAME_ROOM", "ID_FRAME_MATCH", "ID_HOME_STATUS", "ID_HOME_RANKED", "ID_HOME_FRIENDS", "ID_HOME_MORE"};
+   UIStatic m_cFrameRoom = null;
    UIStatic m_cFrameMatch = null;
-   UIStatic[][] m_tTop = new UIStatic[_TOP_ROWS][2]; // classement : [ligne][0 = rang et nom, 1 = Elo et bilan]
-   UIStatic m_cTopMe = null;
+   UIStatic[][] m_tTop = new UIStatic[_TOP_ROWS][2]; // matchs en cours : [ligne][0 = joueurs, 1 = score et Elo]
+   UIStatic m_cTopMe = null; // sous la liste des matchs en cours : le match choisi
    UIStatic m_cStatus = null;
-   UIEdit m_cCode = null;
+   UIStatic m_cCodeLabel = null;
+   UIEdit m_cCode = null; // dans un salon : son code, à donner à l'ami
    UIButton m_cAction1 = null;
    UIButton m_cAction2 = null;
-   UIButton m_cAction3 = null; // « ligue » hors salon, caché dans un salon
-   boolean m_bAction3Shown = true;
-   UIButton m_cAction4 = null; // « regarder » / « classement » hors salon, à la place de la ligne « durée »
+   UIButton m_cAction3 = null; // toujours caché (« ligue » est sur l'accueil)
+   UIButton m_cAction4 = null; // toujours caché (« regarder » est sur l'accueil)
    UIStatic m_cStadiumLabel = null;
    UIWindow[] m_tTimeRow = new UIWindow[4]; // ligne « durée », cachée hors salon
-   boolean m_bTimeRowShown = true;
+   // accueil
+   UIStatic m_cHomeStatus = null;
+   UIStatic m_cHomeMe = null;
+   UIButton m_cQuick = null;
+   UIStatic[] m_tHomeMsg = new UIStatic[2];
+   UIEdit m_cHomeCode = null;
+   UIButton m_cHomeJoin = null;
+   UIButton m_cHomeCreate = null;
+   UIButton m_cHomeLeague = null;
+   UIButton m_cHomeWatch = null;
+   UIWindow[] m_tRoots = new UIWindow[_ROOTS.length];
+   java.util.Hashtable m_tHide = new java.util.Hashtable(); // éléments à cacher dans l'état courant
+   java.util.Hashtable m_tVisible = new java.util.Hashtable(); // élément -> Boolean, dernier état appliqué
    String m_sLiveSel = null; // code du match choisi dans la liste des matchs en cours
    UIStatic m_cStadium = null;
    UIStatic m_cTime = null;
@@ -55,14 +71,31 @@ public class MenuOnline extends SoccerUserInterface {
       this.m_cAction1 = (UIButton)this.GetElem("ID_ACTION1");
       this.m_cAction2 = (UIButton)this.GetElem("ID_ACTION2");
       this.m_cAction3 = (UIButton)this.GetElem("ID_ACTION3");
-      this.m_bAction3Shown = true;
       this.m_cAction4 = (UIButton)this.GetElem("ID_ACTION4");
       this.m_cStadiumLabel = (UIStatic)this.GetElem("ID_STADIUM_LABEL");
       this.m_tTimeRow[0] = this.GetElem("ID_TIME_LABEL");
       this.m_tTimeRow[1] = this.GetElem("ID_TIME_PREV");
       this.m_tTimeRow[2] = this.GetElem("ID_TIME_VALUE");
       this.m_tTimeRow[3] = this.GetElem("ID_TIME_NEXT");
-      this.m_bTimeRowShown = true;
+      this.m_cFrameRoom = (UIStatic)this.GetElem("ID_FRAME_ROOM");
+      this.m_cCodeLabel = (UIStatic)this.GetElem("ID_CODE_LABEL");
+      this.m_cHomeStatus = (UIStatic)this.GetElem("ID_HOME_STATUS");
+      this.m_cHomeMe = (UIStatic)this.GetElem("ID_HOME_ME");
+      this.m_cQuick = (UIButton)this.GetElem("ID_QUICK");
+      this.m_tHomeMsg[0] = (UIStatic)this.GetElem("ID_HOME_MSG0");
+      this.m_tHomeMsg[1] = (UIStatic)this.GetElem("ID_HOME_MSG1");
+      this.m_cHomeCode = (UIEdit)this.GetElem("ID_HOME_CODE");
+      this.m_cHomeCode.m_sForbiddenChars = this.m_cCode.m_sForbiddenChars;
+      this.m_cHomeJoin = (UIButton)this.GetElem("ID_HOME_JOIN");
+      this.m_cHomeCreate = (UIButton)this.GetElem("ID_HOME_CREATE");
+      this.m_cHomeLeague = (UIButton)this.GetElem("ID_HOME_LEAGUE");
+      this.m_cHomeWatch = (UIButton)this.GetElem("ID_HOME_WATCH");
+
+      for (int i = 0; i < _ROOTS.length; i++) {
+         this.m_tRoots[i] = this.GetElem(_ROOTS[i]);
+      }
+
+      this.m_tVisible.clear();
       this.m_cStadium = (UIStatic)this.GetElem("ID_STADIUM_VALUE");
       this.m_cTime = (UIStatic)this.GetElem("ID_TIME_VALUE");
       this.m_cVs = (UIStatic)this.GetElem("ID_VS");
@@ -91,6 +124,7 @@ public class MenuOnline extends SoccerUserInterface {
       this.m_cBack = (UIButton)this.GetElem("ID_CANCEL");
       this.AddToSlideIn(this.m_cOk);
       this.AddToSlideIn(this.m_cBack);
+      this.AddToSlideIn(this.m_cQuick);
       // l'écran vient d'être (re)chargé : rien n'est encore affiché
       this.m_tShown.clear();
       this.m_tLogoShown[0] = -2;
@@ -106,6 +140,8 @@ public class MenuOnline extends SoccerUserInterface {
       super.m_sTitle = "";
       this.CenterCursor();
       super.Show();
+      this.m_tVisible.clear(); // l'écran montré, chaque élément reprend l'état voulu
+      this.Refresh();
       this.DisableCallMethod("Tick");
       this.CallMethodEvery("Tick", _TICK);
    }
@@ -163,11 +199,15 @@ public class MenuOnline extends SoccerUserInterface {
    }
 
    void SetMsg(int i, String sText, float r, float g, float b) {
-      if (this.m_tMsg[i] != null && !sText.equals(this.m_tShown.get(this.m_tMsg[i]))) {
-         this.m_tMsg[i].SetTextColor(r, g, b);
+      this.SetLine(this.m_tMsg[i], sText, r, g, b);
+   }
+
+   void SetLine(UIStatic cWnd, String sText, float r, float g, float b) {
+      if (cWnd != null && !sText.equals(this.m_tShown.get(cWnd))) {
+         cWnd.SetTextColor(r, g, b);
       }
 
-      this.Set(this.m_tMsg[i], sText);
+      this.Set(cWnd, sText);
    }
 
    void SetLogo(int nSlot, UIWindow cWnd, int nAnimal) {
@@ -227,105 +267,119 @@ public class MenuOnline extends SoccerUserInterface {
       boolean bOnline = ModLobby.m_nNet == ModLobby._NET_ONLINE;
       boolean bRoom = ModLobby.InRoom();
       boolean bHost = ModLobby.IsHost();
-      this.Set(this.m_cStatus, this.NetText());
-      if (this.m_cStatus != null) {
-         if (bOnline) {
-            this.m_cStatus.SetTextColor(0.4F, 1.0F, 0.4F);
-         } else if (ModLobby.m_nNet == ModLobby._NET_CONNECTING) {
-            this.m_cStatus.SetTextColor(0.85F, 0.85F, 0.85F);
-         } else {
-            this.m_cStatus.SetTextColor(1.0F, 0.45F, 0.45F);
-         }
-      }
+      boolean bLive = !bRoom && ModLobby.m_bLiveView;
+      this.SetStatus(this.m_cStatus, bOnline);
+      this.SetStatus(this.m_cHomeStatus, bOnline);
 
-      // Le champ du code : libre hors salon, il montre le code du salon ensuite
+      // Le champ du code du salon : il montre le code à donner à l'ami
       if (bRoom != this.m_bWasInRoom) {
          this.m_bWasInRoom = bRoom;
          this.m_cCode.SetCheck(false);
          this.m_cCode.SetDisabled(false);
          // une partie classée n'a pas de code à donner : on n'y entre que par la file d'attente
          this.m_cCode.SetText(bRoom && !ModLobby.m_bRanked ? ModLobby.m_sRoom : "");
-         this.m_cCode.SetDisabled(bRoom);
+         this.m_cCode.SetDisabled(true);
       }
 
-      boolean bLive = !bRoom && ModLobby.m_bLiveView;
-      this.Set(this.m_cFrameMatch, T(bRoom ? "OnlineFrameMatch" : (bLive ? "OnlineFrameLive" : "OnlineFrameTop")));
-      if (this.m_cAction3 != null && this.m_bAction3Shown == bRoom) {
-         this.m_bAction3Shown = !bRoom;
-         if (bRoom) {
-            this.m_cAction3.Hide();
-         } else {
-            this.m_cAction3.Show();
-         }
-      }
-
-      // hors salon, « regarder » prend la place de la ligne « durée »
-      if (this.m_bTimeRowShown != bRoom) {
-         this.m_bTimeRowShown = bRoom;
-
-         for (int i = 0; i < this.m_tTimeRow.length; i++) {
-            if (this.m_tTimeRow[i] != null) {
-               if (bRoom) {
-                  this.m_tTimeRow[i].Show();
-               } else {
-                  this.m_tTimeRow[i].Hide();
-               }
-            }
-         }
-
-         if (this.m_cAction4 != null) {
-            if (bRoom) {
-               this.m_cAction4.Hide();
-            } else {
-               this.m_cAction4.Show();
-            }
-         }
-      }
-
+      this.ApplyVisibility(!bRoom && !bLive, bLive);
+      this.Set(this.m_cFrameRoom, T(bLive ? "OnlineWatch" : "OnlineFrameRoom"));
+      this.Set(this.m_cFrameMatch, T(bLive ? "OnlineFrameLive" : "OnlineFrameMatch"));
       this.Set(this.m_cStadiumLabel, T(bLive ? "OnlineLiveMatch" : "OnlineStadium"));
       if (bLive) {
          this.RefreshLive();
       } else {
-         this.RefreshTop(!bRoom);
+         for (int i = 0; i < _TOP_ROWS; i++) {
+            this.Set(this.m_tTop[i][0], "");
+            this.Set(this.m_tTop[i][1], "");
+         }
+
+         this.Set(this.m_cTopMe, "");
       }
-      if (!bRoom) {
-         this.RefreshLobby(bOnline);
-      } else {
+
+      if (bRoom) {
          this.RefreshRoom(bOnline, bHost);
+      } else {
+         this.RefreshLobby(bOnline, bLive);
       }
    }
 
-   // Classement de l'Elo en ligne, à la place des deux équipes tant qu'on n'est pas dans un salon
-   void RefreshTop(boolean bShow) {
-      boolean bKnown = bShow && ModLobby.m_bTopKnown && ModLobby.m_nNet == ModLobby._NET_ONLINE;
+   void SetStatus(UIStatic cWnd, boolean bOnline) {
+      this.Set(cWnd, this.NetText());
+      if (cWnd != null) {
+         if (bOnline) {
+            cWnd.SetTextColor(0.4F, 1.0F, 0.4F);
+         } else if (ModLobby.m_nNet == ModLobby._NET_CONNECTING) {
+            cWnd.SetTextColor(0.85F, 0.85F, 0.85F);
+         } else {
+            cWnd.SetTextColor(1.0F, 0.45F, 0.45F);
+         }
+      }
+   }
 
-      for (int i = 0; i < _TOP_ROWS; i++) {
-         String sName = "";
-         String sElo = "";
-         if (bKnown && i < ModLobby.m_nTopCount) {
-            int[] t = ModLobby.m_tTopStats[i];
-            int nRank = ModElo.GetRankIndex(t[0]);
-            boolean bMe = ModLobby.m_tTopRank[i] == ModLobby.m_nMyRank;
-            sName = ModLobby.m_tTopRank[i] + ". " + ModLobby.m_tTopName[i] + (bMe ? T("OnlineYou") : "");
-            sElo = t[0] + "   " + t[1] + T("EloWinsAbr") + " " + t[2] + T("EloDrawsAbr") + " " + t[3] + T("EloLossesAbr");
-            if (this.m_tTop[i][0] != null && this.m_tTop[i][1] != null) {
-               ModElo.SetRankColor(this.m_tTop[i][0], nRank);
-               ModElo.SetRankColor(this.m_tTop[i][1], nRank);
-            }
-         } else if (bKnown && i == 0) {
-            sName = T("OnlineTopEmpty");
-            if (this.m_tTop[i][0] != null) {
-               this.m_tTop[i][0].SetTextColor(0.85F, 0.85F, 0.85F);
-            }
+   // L'accueil remplace les deux cadres (salon et match) ; en « regarder », le cadre de gauche ne garde que l'état du
+   // serveur et la ligne « match » ; dans un salon, « ligue » et « regarder » restent cachés.
+   void ApplyVisibility(boolean bHome, boolean bLive) {
+      this.m_tHide.clear();
+      if (bHome) {
+         this.HideElem(this.m_cFrameRoom);
+         this.HideElem(this.m_cFrameMatch);
+         this.HideElem(this.m_cOk);
+      } else {
+         for (int i = 3; i < _ROOTS.length; i++) {
+            this.HideElem(this.m_tRoots[i]);
          }
 
-         this.Set(this.m_tTop[i][0], sName);
-         this.Set(this.m_tTop[i][1], sElo);
+         this.HideElem(this.m_cAction3);
+         this.HideElem(this.m_cAction4);
+         if (bLive) {
+            this.HideElem(this.m_cCodeLabel);
+            this.HideElem(this.m_cCode);
+            this.HideElem(this.m_cAction1);
+            this.HideElem(this.m_cAction2);
+
+            for (int i = 0; i < this.m_tTimeRow.length; i++) {
+               this.HideElem(this.m_tTimeRow[i]);
+            }
+         }
       }
 
-      // ma ligne : « yu : Argent 2, 724 Elo, rang 2 sur 12 »
+      for (int i = 0; i < this.m_tRoots.length; i++) {
+         this.ApplyVisible(this.m_tRoots[i], true);
+      }
+   }
+
+   void HideElem(UIWindow cWnd) {
+      if (cWnd != null) {
+         this.m_tHide.put(cWnd, cWnd);
+      }
+   }
+
+   // Show / Hide seulement quand l'état change, pour l'élément et tous ses enfants
+   void ApplyVisible(UIWindow cWnd, boolean bParent) {
+      if (cWnd == null) {
+         return;
+      }
+
+      boolean bVisible = bParent && !this.m_tHide.containsKey(cWnd);
+      Boolean cState = bVisible ? Boolean.TRUE : Boolean.FALSE;
+      if (!cState.equals(this.m_tVisible.get(cWnd))) {
+         this.m_tVisible.put(cWnd, cState);
+         if (bVisible) {
+            cWnd.Show();
+         } else {
+            cWnd.Hide();
+         }
+      }
+
+      for (int i = 0; i < cWnd.m_vChildWindows.size(); i++) {
+         this.ApplyVisible((UIWindow)cWnd.m_vChildWindows.elementAt(i), bVisible);
+      }
+   }
+
+   // Ma ligne, au-dessus de « partie rapide » : « yu : Argent 2, 724 Elo, rang 2 sur 12 »
+   void RefreshMe() {
       String sMe = "";
-      if (bShow && ModLobby.m_nNet == ModLobby._NET_ONLINE && ModLobby.m_nMyElo > 0) {
+      if (ModLobby.m_nNet == ModLobby._NET_ONLINE && ModLobby.m_nMyElo > 0) {
          int nRank = ModElo.GetRankIndex(ModLobby.m_nMyElo);
          sMe = ModLobby.ShownName() + " : " + ModElo.GetRankLabel(ModLobby.m_nMyElo) + ", " + ModLobby.m_nMyElo + " Elo, ";
          if (ModLobby.m_bTopKnown && ModLobby.m_nMyRank > 0) {
@@ -334,30 +388,27 @@ public class MenuOnline extends SoccerUserInterface {
             sMe = sMe + T("OnlineUnranked");
          }
 
-         if (this.m_cTopMe != null) {
-            ModElo.SetRankColor(this.m_cTopMe, nRank);
+         if (this.m_cHomeMe != null) {
+            ModElo.SetRankColor(this.m_cHomeMe, nRank);
          }
       }
 
-      this.Set(this.m_cTopMe, sMe);
+      this.Set(this.m_cHomeMe, sMe);
    }
 
-   // hors salon
-   void RefreshLobby(boolean bOnline) {
+   // hors salon : l'accueil, ou la liste des matchs en cours (bLive)
+   void RefreshLobby(boolean bOnline, boolean bLive) {
       boolean bBusy = ModLobby.m_nWant != ModLobby._WANT_NONE;
       boolean bQueue = ModLobby.m_nWant == ModLobby._WANT_QUEUE;
-      this.Set(this.m_cAction1, T("OnlineCreate"));
-      this.Set(this.m_cAction2, T("OnlineJoin"));
-      this.SetDisabled(this.m_cAction1, !bOnline || bBusy);
-      this.SetDisabled(this.m_cAction2, !bOnline || bBusy);
-      this.Set(this.m_cAction3, T("OnlineLeague"));
-      this.SetDisabled(this.m_cAction3, bBusy);
-      boolean bLive = ModLobby.m_bLiveView;
       boolean bWatch = ModLobby.IsWatching();
-      this.Set(this.m_cAction4, T(bLive ? "OnlineRanking" : "OnlineWatch"));
-      this.SetDisabled(this.m_cAction4, bBusy);
-      this.Set(this.m_cOk, T(bLive ? "OnlineWatch" : "OnlineQuick"));
-      this.SetDisabled(this.m_cOk, !bOnline || bBusy || bLive && this.LiveIndex() < 0);
+      this.RefreshMe();
+      this.SetDisabled(this.m_cQuick, !bOnline || bBusy);
+      this.SetDisabled(this.m_cHomeJoin, !bOnline || bBusy);
+      this.SetDisabled(this.m_cHomeCreate, !bOnline || bBusy);
+      this.SetDisabled(this.m_cHomeLeague, bBusy);
+      this.SetDisabled(this.m_cHomeWatch, bBusy);
+      this.Set(this.m_cOk, T("OnlineWatch"));
+      this.SetDisabled(this.m_cOk, !bOnline || bBusy || this.LiveIndex() < 0);
       this.Set(this.m_cBack, T(bQueue || bWatch ? "OnlineCancel" : "MenuBack"));
       int nSel = this.LiveIndex();
       this.Set(this.m_cStadium, bLive && nSel >= 0 ? nSel + 1 + " / " + ModLobby.m_nLiveCount : "-");
@@ -419,8 +470,24 @@ public class MenuOnline extends SoccerUserInterface {
          }
       }
 
-      this.SetMsg(0, T(bLive ? "OnlineLiveHelp1" : "OnlineHelp1"), 0.85F, 0.85F, 0.85F);
-      this.SetMsg(1, T(bLive ? "OnlineLiveHelp2" : "OnlineHelp2"), 0.85F, 0.85F, 0.85F);
+      if (!bLive) {
+         // sous « partie rapide » : ce qu'elle fait, ou ce qui est en cours ; puis l'erreur ou le dernier résultat
+         boolean bProgress = bBusy && !this.m_bBadCode;
+         this.SetLine(this.m_tHomeMsg[0], bProgress ? sError : T("OnlineHelp2"), 0.85F, 0.85F, 0.85F);
+         if (bProgress || sError.length() == 0 && ModLobby.ResultText().length() > 0) {
+            this.Set(this.m_tHomeMsg[1], bProgress ? "" : ModLobby.ResultText());
+            if (this.m_tHomeMsg[1] != null && !bProgress) {
+               ModLobby.SetResultColor(this.m_tHomeMsg[1]);
+            }
+         } else {
+            this.SetLine(this.m_tHomeMsg[1], sError, 1.0F, 0.45F, 0.45F);
+         }
+
+         return;
+      }
+
+      this.SetMsg(0, T("OnlineLiveHelp1"), 0.85F, 0.85F, 0.85F);
+      this.SetMsg(1, T("OnlineLiveHelp2"), 0.85F, 0.85F, 0.85F);
       if (bBusy && !this.m_bBadCode) {
          this.SetMsg(2, sError, 0.85F, 0.85F, 0.85F);
       } else if (sError.length() == 0 && ModLobby.ResultText().length() > 0) {
@@ -501,7 +568,7 @@ public class MenuOnline extends SoccerUserInterface {
       this.m_sLiveSel = ModLobby.m_tLiveCode[((nSel + nDelta) % nCount + nCount) % nCount];
    }
 
-   // « regarder » / « classement » : le cadre de droite change de contenu (les lignes sont recolorées par chacun)
+   // « regarder » (accueil) / « retour » : l'accueil ou la liste des matchs en cours (lignes recolorées par RefreshLive)
    void ToggleLive() {
       ModLobby.m_bLiveView = !ModLobby.m_bLiveView;
       ModLobby.m_lNextLive = 0L;
@@ -627,7 +694,7 @@ public class MenuOnline extends SoccerUserInterface {
    // ---------------------------------------------------------------- actions
 
    void OnJoin() {
-      String sCode = ModLobby.CleanCode(this.m_cCode.m_sEditText);
+      String sCode = ModLobby.CleanCode(this.m_cHomeCode.m_sEditText);
       this.m_bBadCode = sCode == null;
       if (sCode != null) {
          ModLobby.Join(sCode);
@@ -674,9 +741,7 @@ public class MenuOnline extends SoccerUserInterface {
 
          this.Refresh();
       } else if (!ModLobby.InRoom()) {
-         this.m_bBadCode = false;
-         ModLobby.Queue(); // partie rapide
-         this.Refresh();
+         this.Refresh(); // accueil : « partie rapide » est ID_QUICK
       } else if (ModLobby.IsHost() && !ModLobby.m_bRanked) {
          ModLobby.HostStart();
       } else if (ModLobby.m_bRanked && ModLobby.CountdownOver()) {
@@ -691,6 +756,8 @@ public class MenuOnline extends SoccerUserInterface {
       if (ModLobby.InRoom() || ModLobby.m_nWant == ModLobby._WANT_QUEUE || ModLobby.IsWatching()) {
          ModLobby.Leave(); // quitte le salon, la file d'attente, ou le match qu'on allait regarder
          this.Refresh();
+      } else if (ModLobby.m_bLiveView) {
+         this.ToggleLive(); // retour à l'accueil
       } else {
          ((SoccerMainMenuModule)this.GetModule()).ShowUI(0); // MenuMain.Show ferme la liaison au serveur
       }
@@ -704,8 +771,8 @@ public class MenuOnline extends SoccerUserInterface {
 
       String sId = cSender.m_sId;
       // Entrée dans le champ du code = « rejoindre »
-      if (nCommand == 3 && sId.equals("ID_CODE")) {
-         if (!ModLobby.InRoom() && this.m_cCode.m_sEditText.length() > 0) {
+      if (nCommand == 3 && sId.equals("ID_HOME_CODE")) {
+         if (!ModLobby.InRoom() && this.m_cHomeCode.m_sEditText.length() > 0) {
             this.OnJoin();
          }
 
@@ -721,14 +788,24 @@ public class MenuOnline extends SoccerUserInterface {
          this.OnOK();
       } else if (sId.equals("ID_CANCEL")) {
          this.OnBack();
+      } else if (sId.equals("ID_QUICK") && !ModLobby.InRoom() && ModLobby.m_nWant == ModLobby._WANT_NONE) {
+         this.m_bBadCode = false;
+         ModLobby.Queue(); // partie rapide
+         this.Refresh();
+      } else if (sId.equals("ID_HOME_CREATE") && !ModLobby.InRoom() && ModLobby.m_nWant == ModLobby._WANT_NONE) {
+         this.m_bBadCode = false;
+         ModLobby.Create();
+         this.Refresh();
+      } else if (sId.equals("ID_HOME_JOIN") && !ModLobby.InRoom() && ModLobby.m_nWant == ModLobby._WANT_NONE) {
+         this.OnJoin();
+      } else if (sId.equals("ID_HOME_LEAGUE") && !ModLobby.InRoom() && ModLobby.m_nWant == ModLobby._WANT_NONE) {
+         ((SoccerMainMenuModule)this.GetModule()).ShowUI(SoccerMainMenuModule._UI_ONLINE_LEAGUE);
+      } else if (sId.equals("ID_HOME_WATCH") && !ModLobby.InRoom() && ModLobby.m_nWant == ModLobby._WANT_NONE) {
+         this.ToggleLive();
       } else if (sId.equals("ID_ACTION1")) {
          this.OnAction1();
       } else if (sId.equals("ID_ACTION2")) {
          this.OnAction2();
-      } else if (sId.equals("ID_ACTION3") && !ModLobby.InRoom() && ModLobby.m_nWant == ModLobby._WANT_NONE) {
-         ((SoccerMainMenuModule)this.GetModule()).ShowUI(SoccerMainMenuModule._UI_ONLINE_LEAGUE);
-      } else if (sId.equals("ID_ACTION4") && !ModLobby.InRoom() && ModLobby.m_nWant == ModLobby._WANT_NONE) {
-         this.ToggleLive();
       } else if (sId.startsWith("ID_STADIUM_") && nDelta != 0 && !ModLobby.InRoom()) {
          this.NextLive(nDelta); // hors salon, la ligne « stade » choisit le match à regarder
          this.Refresh();

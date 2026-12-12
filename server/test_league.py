@@ -220,7 +220,84 @@ def test_waits_for_humans():
     ok("une journée attend tous les humains, puis simule les matchs entre IA")
 
 
+def test_forfeit():
+    """leagues.py : forfait automatique après MISSED_LIMIT journées manquées, forfait déclaré par le créateur."""
+    import leagues as LS
+    import protocol as P
+
+    class Player:
+        def __init__(self, pid):
+            self.id = pid
+
+    clock = [1000.0]
+    s = dict(qualifiers=4, reset=False, points_win=3, points_draw=1, form=2.0, goals_per_minute=0.2,
+             home_bonus=0.1, strength_effect=0.08, delay=10, half=4)
+    lgs = LS.Leagues(None, rng=random.Random(3), fixed_code="TEST", delay_scale=1.0, clock=lambda: clock[0])
+    alice, bob, chloe, dan = Player(1), Player(2), Player(3), Player(4)
+
+    def cmd(p, name, c, **args):
+        return lgs.command(p, name, c, args, clock[0])
+
+    cmd(alice, "Alice", P.LG_CREATE, settings=s, ratings=RATINGS, animal=0, clothes=0)
+    for p, name, animal in ((bob, "Bob", 1), (chloe, "Chloé", 2), (dan, "Dan", 3)):
+        cmd(p, name, P.LG_JOIN, code="TEST", animal=animal, clothes=0)
+    check(cmd(bob, "Bob", P.LG_FORFEIT, animal=2) == P.LGE_NOT_OWNER, "forfait avant le départ : refusé à un non-créateur")
+    cmd(alice, "Alice", P.LG_START)
+    lg = lgs.by_code["TEST"]
+    member = {m.name: m for m in lg.members}
+
+    def close_day(present):
+        """Les présents viennent (LG_SYNC) ; personne ne joue ; le délai passe."""
+        step = lg.step
+        for p, name in present:
+            cmd(p, name, P.LG_SYNC)
+        clock[0] += 11.0
+        lgs.tick(clock[0])
+        check(lg.step != step or lg.league.phase == L.PHASE_OVER, "le délai ferme la journée")
+
+    # Bob ne vient plus ; Chloé manque une journée puis revient ; Dan est là. Bob a-t-il un match chaque journée ?
+    # Oui : en ligue aller simple, chaque équipe joue à chaque journée (14 équipes).
+    close_day([(alice, "Alice"), (dan, "Dan")])
+    check(member["Bob"].missed == 1 and member["Chloé"].missed == 1 and not member["Bob"].left,
+          "une journée manquée : compté, pas encore forfait")
+    close_day([(alice, "Alice"), (chloe, "Chloé"), (dan, "Dan")])
+    check(member["Bob"].left and lg.league.find_team(1) not in lg.league.humans and lgs.by_player.get(2) is None,
+          "deux journées manquées d'affilée : Bob est forfait, l'IA reprend son équipe")
+    check(not member["Chloé"].left and member["Chloé"].missed == 0, "Chloé est revenue : sa série repart de zéro")
+    ok("forfait automatique au bout de %d journées manquées" % LS.MISSED_LIMIT)
+
+    # « passer » ne compte pas comme une journée manquée
+    cmd(alice, "Alice", P.LG_SKIP)
+    check(member["Chloé"].missed == 0, "journée passée par le créateur : pas manquée")
+
+    # le créateur déclare forfait Chloé ; une demande redite ne change rien ; lui-même : rien
+    check(cmd(dan, "Dan", P.LG_FORFEIT, animal=2) == P.LGE_NOT_OWNER and not member["Chloé"].left,
+          "seul le créateur déclare forfait")
+    check(cmd(alice, "Alice", P.LG_FORFEIT, animal=2) == P.LGE_NONE and member["Chloé"].left
+          and lg.league.find_team(2) not in lg.league.humans, "le créateur déclare Chloé forfait")
+    check(cmd(alice, "Alice", P.LG_FORFEIT, animal=2) == P.LGE_NONE, "forfait redit : sans erreur")
+    check(cmd(alice, "Alice", P.LG_FORFEIT, animal=0) == P.LGE_NONE and not member["Alice"].left,
+          "le créateur ne se déclare pas forfait lui-même")
+    back = LS.OnlineLeague.from_dict(json.loads(json.dumps(lg.to_dict())))
+    check([(m.left, m.missed) for m in back.members] == [(m.left, m.missed) for m in lg.members],
+          "abandons et journées manquées gardés dans la sauvegarde")
+    old = lg.to_dict()
+    for m in old["members"]:
+        del m["seen"], m["missed"]
+    check(LS.OnlineLeague.from_dict(old).members[0].missed == 0, "ligue sauvegardée avant cette version : relue")
+
+    # le créateur s'absente : forfait automatique, Dan devient créateur ; la ligue va au bout
+    while lg.league.phase != L.PHASE_OVER and not member["Alice"].left:
+        close_day([(dan, "Dan")])
+    check(member["Alice"].left and lg.owner == 4 and not member["Dan"].left, "le créateur absent est forfait, Dan reprend la ligue")
+    while lg.league.phase != L.PHASE_OVER:
+        close_day([(dan, "Dan")])
+    check(lgs.by_player.get(4) is lg, "la ligue finit, Dan y est encore")
+    ok("forfait déclaré par le créateur ; « passer » ne compte pas ; sauvegarde")
+
+
 def main():
+    test_forfeit()
     test_waits_for_humans()
     test_same_as_game()
     test_random_leagues()

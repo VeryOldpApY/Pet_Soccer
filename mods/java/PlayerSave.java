@@ -211,12 +211,9 @@ public class PlayerSave {
          this.m_tExtrasAvailable[i] = false;
       }
 
+      // [mod] un nouveau profil a toutes les équipes tout de suite (avant : 6 de base, les autres gagnées en coupe)
       for (int var2 = 0; var2 < this.m_tTeamsAvailable.length; var2++) {
-         this.m_tTeamsAvailable[var2] = false;
-      }
-
-      for (int var3 = 0; var3 < Championships.m_nAvailableTeams.length; var3++) {
-         this.SetTeamAvailable(Championships.m_nAvailableTeams[var3]);
+         this.m_tTeamsAvailable[var2] = true;
       }
 
       this.m_cChampionships = new Championships();

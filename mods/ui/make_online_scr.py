@@ -1,10 +1,11 @@
 # Génère l'écran « en ligne » (data/menu/scr/Online{640,,1024}.scr), lu par MenuOnline :
-# - cadre « salon » à gauche : état du serveur, code du salon (champ de saisie), trois boutons dont MenuOnline change le
-#   texte (« créer » / « rejoindre » / « ligue » hors salon, « équipe » / « tactique » dans un salon, le troisième caché),
-#   puis stade et durée (« < valeur > ») ; hors salon, un quatrième bouton (« regarder » / « classement ») remplace
-#   la ligne « durée » ;
+# - accueil (hors salon) : état du serveur, cadre « partie classée » (ligne du joueur, gros bouton vert « partie
+#   rapide »), cadres « entre amis » et « plus », voir home() ; MenuOnline cache alors les deux cadres suivants ;
+# - cadre « salon » à gauche (dans un salon, ou « regarder ») : état du serveur, code du salon, « équipe » et
+#   « tactique », puis stade et durée (« < valeur > ») ; en « regarder » la ligne « stade » choisit le match.
+#   ID_ACTION3 et ID_ACTION4 restent toujours cachés (ligue et regarder sont sur l'accueil) ;
 # - cadre « match » à droite : logo, équipe, nom et état de l'hôte et de l'invité, puis 3 lignes de message ;
-#   hors salon le cadre s'appelle « classement » et montre 8 lignes de classement et celle du joueur ;
+#   en « regarder » il montre les matchs en cours (lignes ID_TOP*) ;
 # - boutons ID_OK (« partie rapide » / « prêt » / « jouer ») et ID_CANCEL (« retour » / « annuler » / « quitter ») en bas.
 # Polices, cadres, flèches et boutons du bas viennent d'Options > Match de chaque résolution ; le champ de saisie et les
 # boutons du cadre viennent de l'écran de choix du profil (ChoosePlayer).
@@ -151,6 +152,74 @@ def spread_menu(menu, res):
     return out
 
 
+# Accueil (hors salon, MenuOnline le montre à la place des deux cadres) : l'état du serveur, puis le cadre « partie
+# classée » (la ligne du joueur, le gros bouton vert « partie rapide » ID_QUICK, deux lignes de message), puis deux
+# petits cadres : « entre amis » (code, rejoindre, créer) et « plus » (ligue, regarder). Les textes sont dans des
+# cadres : posés sur le ballon blanc du fond, ils ne se lisaient pas. Positions et tailles en fraction de l'écran
+# (converties en fraction du cadre dedans).
+QUICK_TEX = "data/menu/p_menuquick.png"  # mods/art/make_quick_button.py (planche 512x256, rectangles RECTS)
+QUICK_IDLE = (2.0, 2.0, 400.0, 94.0)
+QUICK_HIGHLIGHT = (2.0, 130.0, 400.0, 222.0)
+QUICK_SIZE = (0.5, 0.1)
+RANKED_TOP, RANKED_H = 0.215, 0.315
+RANKED_X, RANKED_W = 0.0375, 0.925
+HOME_TOP = 0.545  # haut des deux petits cadres
+HOME_H = 0.335
+FRIENDS_X, FRIENDS_W = 0.0375, 0.56
+MORE_X, MORE_W = 0.6375, 0.325
+# boutons des petits cadres : en 640 la police est plus grosse par rapport à l'écran (« rejoindre » à 0,249 dépassait)
+HOME_BUTTON_W = {"640": 0.29, "": 0.26, "1024": 0.26}
+
+
+def quick_button(button, y):
+    """Le bouton « partie rapide » : copie d'un bouton du cadre, en vert et plus grand. Même police que les autres
+    boutons : une police Jazz plus grosse ajoutée dans SoccerFonts perdait des lettres (« p rt  r pd »)."""
+    out = clone(button, "UIButtonFlying", "ID_OK", "ID_QUICK", "&&OnlineQuick&&", (0.0, y), QUICK_SIZE, center_x=1)
+    rect = lambda r: "%s\",512.0,256.0,%s,%s,%s,%s" % ((QUICK_TEX,) + r)
+    for i, l in enumerate(out):
+        if l.startswith("TextureRect("):
+            out[i] = 'TextureRect("%s)' % rect(QUICK_IDLE)
+        elif l.startswith("TextureCheckedRect("):
+            out[i] = 'TextureCheckedRect("%s)' % rect(QUICK_HIGHLIGHT)
+    assert sum(l.startswith(("TextureRect(", "TextureCheckedRect(")) for l in out) == 2
+    return out
+
+
+def home(res, button, edit, roman, jazz, deco):
+    bw = HOME_BUTTON_W[res]
+    bh = ACTION_HEIGHT
+    fy = lambda y: round(y / HOME_H, 5)  # hauteur dans le cadre -> fraction du cadre
+
+    # « entre amis » : « code [____] [rejoindre] », puis « [créer] » centré
+    fx = lambda x: round(x / FRIENDS_W, 5)
+    edit_w = FRIENDS_W - 0.02 - 0.1 - 0.015 - bw - 0.02
+    friends = [
+        static("ID_HOME_CODE_LABEL", "&&OnlineCode&&", roman, LEFT, fx(0.025), fy(0.1), 0.1, ROW_H),
+        clone(edit, "UIEdit", "ID_EDIT", "ID_HOME_CODE", "", (fx(0.12), fy(0.1)), (round(edit_w, 4), 0.055), center_x=0),
+        clone(button, "UIButtonFlying", "ID_OK", "ID_HOME_JOIN", "&&OnlineJoin&&",
+              (fx(FRIENDS_W - 0.02 - bw), fy(0.09)), (bw, bh), center_x=0),
+        clone(button, "UIButtonFlying", "ID_OK", "ID_HOME_CREATE", "&&OnlineCreate&&", (0.0, fy(0.215)), (bw, bh)),
+    ]
+    more = [
+        clone(button, "UIButtonFlying", "ID_OK", "ID_HOME_LEAGUE", "&&OnlineLeague&&", (0.0, fy(0.095)), (bw, bh)),
+        clone(button, "UIButtonFlying", "ID_OK", "ID_HOME_WATCH", "&&OnlineWatch&&", (0.0, fy(0.215)), (bw, bh)),
+    ]
+    ry = lambda y: round(y / RANKED_H, 5)
+    line_x, line_w = 0.01, RANKED_W - 0.02  # x en fraction du cadre, largeur en fraction de l'écran
+    ranked = [
+        static("ID_HOME_ME", "", roman, CENTER, line_x, ry(0.072), line_w, 0.045),
+        quick_button(button, ry(0.12)),
+        static("ID_HOME_MSG0", "", SMALL, CENTER, line_x, ry(0.232), line_w, 0.04),
+        static("ID_HOME_MSG1", "", SMALL, CENTER, line_x, ry(0.27), line_w, 0.04),
+    ]
+    return [
+        static("ID_HOME_STATUS", "", SMALL, CENTER, 0.0375, 0.172, 0.925, 0.04),
+        frame("ID_HOME_RANKED", "&&OnlineFrameRanked&&", jazz, deco, RANKED_X, RANKED_TOP, RANKED_W, RANKED_H, ranked),
+        frame("ID_HOME_FRIENDS", "&&OnlineFrameFriends&&", jazz, deco, FRIENDS_X, HOME_TOP, FRIENDS_W, HOME_H, friends),
+        frame("ID_HOME_MORE", "&&OnlineFrameMore&&", jazz, deco, MORE_X, HOME_TOP, MORE_W, HOME_H, more),
+    ]
+
+
 def build(res):
     src = read("OptionsMatch%s.scr" % res)
     player = read("ChoosePlayer%s.scr" % res)
@@ -215,7 +284,9 @@ def build(res):
     out += indent_block(menu, 1) + [""]
     out += indent_block(static("ID_TITLE", "&&OnlineTitle&&", jazz, CENTER, 0.0375, 0.1, 0.925, 0.08), 1) + [""]
     out += indent_block(frame("ID_FRAME_ROOM", "&&OnlineFrameRoom&&", jazz, deco, 0.0375, 0.20833331, 0.38, 0.68833333, left), 1) + [""]
-    out += indent_block(frame("ID_FRAME_MATCH", "&&OnlineFrameMatch&&", jazz, deco, 0.43, 0.20833331, 0.5325, 0.68833333, right), 1)
+    out += indent_block(frame("ID_FRAME_MATCH", "&&OnlineFrameMatch&&", jazz, deco, 0.43, 0.20833331, 0.5325, 0.68833333, right), 1) + [""]
+    for elem in home(res, button, edit, roman, jazz, deco):
+        out += indent_block(elem, 1) + [""]
     out += footer
 
     path = os.path.join(OUT_DIR, "Online%s.scr" % res)

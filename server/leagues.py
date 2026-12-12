@@ -5,6 +5,9 @@ serveur dans la base Postgres (table leagues de schema.sql, elles durent des jou
   code et prennent chacun une équipe différente. Le créateur la lance : les équipes restantes sont à l'IA.
 - Une journée se ferme quand tous les matchs des humains sont joués, ou au bout du délai choisi par le créateur :
   ce qui reste est alors simulé. Le créateur peut aussi la fermer tout de suite (« passer »).
+- Un joueur qui ne vient pas de toute une journée (aucune commande, même LG_SYNC) alors qu'il avait un match, simulé
+  au délai, manque cette journée. Après MISSED_LIMIT journées manquées d'affilée, il est déclaré forfait : l'IA
+  reprend son équipe, comme s'il avait quitté la ligue. Le créateur peut aussi déclarer forfait un joueur (LG_FORFEIT).
 - Match contre l'IA : joué en solo chez le joueur, qui envoie le score (LG_RESULT). Il compte pour l'Elo local du
   jeu, pas pour le serveur. LG_PLAY au coup d'envoi : le délai épargne ce match pendant `grace` secondes.
 - Match entre deux joueurs : quand les deux demandent à le jouer (LG_PLAY), rooms.Lobby.league_play ouvre un salon
@@ -22,6 +25,7 @@ from rooms import CODE_LETTERS, CODE_LENGTH
 ANIMALS = 14  # EAnimals._ANIMALS_COUNT : toutes les équipes jouent la ligue
 WANT_FRESH = 3.0  # secondes pendant lesquelles un LG_PLAY vaut « j'attends l'autre joueur »
 DELAYS = (0, 24 * 60 * 30)  # délai d'une journée accepté, en minutes (0 : pas de délai)
+MISSED_LIMIT = 2  # journées manquées d'affilée avant le forfait automatique (choix de l'utilisateur, 2026-12-12)
 
 
 class Member:
@@ -30,7 +34,9 @@ class Member:
         self.name = name
         self.animal = animal
         self.clothes = clothes
-        self.left = False  # a abandonné après le départ : l'IA joue son équipe
+        self.left = False  # a abandonné après le départ (ou forfait) : l'IA joue son équipe
+        self.seen = False  # venu dans la ligue pendant la journée en cours
+        self.missed = 0  # journées manquées d'affilée (match simulé au délai sans qu'il soit venu)
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -39,6 +45,8 @@ class Member:
     def from_dict(cls, d):
         m = cls(d["player_id"], d["name"], d["animal"], d["clothes"])
         m.left = d["left"]
+        m.seen = d.get("seen", False)  # ligues gardées avant le forfait automatique
+        m.missed = d.get("missed", 0)
         return m
 
 
@@ -169,6 +177,9 @@ class Leagues:
         if me is not None and me.name != name:
             me.name = name
             self.save(lg, now)
+        if me is not None and not me.seen and lg.league is not None:
+            me.seen = True  # il est venu pendant cette journée : elle n'est pas manquée
+            self.save(lg, now)
         if cmd == P.LG_CREATE:
             return self.create(player, name, args, now)
         if cmd == P.LG_JOIN:
@@ -187,6 +198,8 @@ class Leagues:
             return self.play(lg, me, args["key"], now)
         if cmd == P.LG_SKIP:
             return self.skip(lg, player, now)
+        if cmd == P.LG_FORFEIT:
+            return self.forfeit(lg, player, args["animal"], now)
         return P.LGE_NONE
 
     def create(self, player, name, args, now):
@@ -305,16 +318,36 @@ class Leagues:
             self.save(lg, now)
             self.log("ligue %s : %s sort" % (lg.code, me.name))
             return P.LGE_NONE
-        if not me.left:
-            me.left = True
-            if lg.league.phase != L.PHASE_OVER:
-                lg.league.drop_human(lg.league.find_team(me.animal))
-                self.log("ligue %s : %s abandonne, l'IA reprend son équipe" % (lg.code, me.name))
-            if me.player_id == lg.owner and lg.active():
-                lg.owner = lg.active()[0].player_id
-            self.changed(lg, now)
+        self.drop(lg, me, "abandonne")
+        self.changed(lg, now)
         if not lg.active():
             self.close(lg, now)
+        return P.LGE_NONE
+
+    def drop(self, lg, me, why):
+        """Ligue lancée : le membre n'y joue plus (abandon, forfait), l'IA reprend son équipe. Sans changed()."""
+        self.by_player.pop(me.player_id, None)
+        self.want.pop(me.player_id, None)
+        if me.left:
+            return
+        me.left = True
+        if lg.league.phase != L.PHASE_OVER:
+            lg.league.drop_human(lg.league.find_team(me.animal))
+            self.log("ligue %s : %s %s, l'IA reprend son équipe" % (lg.code, me.name, why))
+        if me.player_id == lg.owner and lg.active():
+            lg.owner = lg.active()[0].player_id
+
+    def forfeit(self, lg, player, animal, now):
+        """Le créateur déclare forfait un autre joueur de la ligue lancée (parti sans quitter la ligue)."""
+        if lg.owner != player.id:
+            return P.LGE_NOT_OWNER
+        if lg.league is None or lg.league.phase == L.PHASE_OVER:
+            return P.LGE_NONE
+        target = next((m for m in lg.active() if m.animal == animal), None)
+        if target is None or target.player_id == player.id:
+            return P.LGE_NONE  # déjà parti (commande redite), ou lui-même : c'est « quitter »
+        self.drop(lg, target, "déclaré forfait par le créateur")
+        self.changed(lg, now)
         return P.LGE_NONE
 
     def result(self, lg, me, key, goals_host, goals_guest, now):
@@ -418,6 +451,10 @@ class Leagues:
         if step != lg.step:
             lg.step = step
             lg.playing = {}
+            for m in lg.members:
+                if m.seen:
+                    m.missed = 0
+                m.seen = False
             delay = lg.settings["delay"]
             lg.deadline = now + delay * self.delay_scale if delay and league and league.phase != L.PHASE_OVER else 0.0
             if league and league.phase == L.PHASE_OVER and not lg.over_at:
@@ -444,7 +481,28 @@ class Leagues:
                     self.log("ligue %s : délai dépassé, %d matchs simulés" % (lg.code, len(done)))
                     if not done:
                         lg.deadline = now + lg.settings["delay"] * self.delay_scale  # rien à fermer : on repart
+                    self.count_missed(lg, done)
                     self.changed(lg, now)
+                    if not lg.active():
+                        self.close(lg, now)
+
+    def count_missed(self, lg, done):
+        """Délai dépassé : un joueur dont un match vient d'être simulé et qui n'est pas venu de la journée la
+        manque ; au bout de MISSED_LIMIT d'affilée, il est déclaré forfait."""
+        league = lg.league
+        absent = set()
+        for key in done:
+            for team in league.sides(key):
+                m = lg.member_of_team(team)
+                if m is not None and not m.seen:
+                    absent.add(m.player_id)
+        for m in lg.active():
+            if m.player_id not in absent:
+                continue
+            m.missed += 1
+            self.log("ligue %s : %s n'est pas venu de la journée (%d d'affilée)" % (lg.code, m.name, m.missed))
+            if m.missed >= MISSED_LIMIT:
+                self.drop(lg, m, "absent %d journées, forfait" % m.missed)
 
     # ------------------------------------------------------------ ce que voit un joueur
 

@@ -162,7 +162,13 @@ par l'état du salon : une perte se rattrape au paquet suivant.
 4. À la fin, l'écran de fin de match montre le nouvel Elo en ligne et sa variation. Retour dans le salon : revanche
    (comptée aussi) ou « quitter ».
 
-Hors salon, le cadre de droite montre le classement (8 premiers) et la ligne du joueur : rang, Elo, place.
+Hors salon, l'écran « en ligne » est un accueil (2026-12-12, à la demande de l'utilisateur : « partie rapide » est le
+bouton principal, le classement complet est sur le site). On y voit l'état du serveur, puis le cadre « partie classée »
+avec la ligne du joueur (rang, Elo, place) et le gros bouton vert « partie rapide » (`ID_QUICK`, texture
+`P_MenuQuick.png` de `mods/art/make_quick_button.py`). En dessous, deux cadres : « entre amis » (code,
+« rejoindre », « créer ») et « plus » (« ligue », « regarder »). Le stade et la durée ne se règlent que dans le salon.
+`MenuOnline.ApplyVisibility` montre l'accueil ou les deux cadres (salon / match) selon l'état. Le serveur envoie
+toujours les 8 premiers (`RANKS`), mais le jeu n'en garde que le rang du joueur.
 Les rangs (Bois, Bronze…) et leurs couleurs sont ceux de l'Elo contre l'IA (`elo.scr`), mais les deux Elo sont
 séparés. Un salon privé à code ne compte jamais pour l'Elo.
 
@@ -323,9 +329,9 @@ entre amis ne se regardent pas (ni dans la liste, ni avec leur code).
 
 ### Pour le joueur
 
-Écran « en ligne », hors salon : « regarder » (à la place de la ligne « durée ») montre à droite les matchs en
-cours, relus toutes les 3 s : joueurs, score, Elo moyen ou « ligue ». La ligne « match < 1 / 3 > » choisit, le
-bouton du bas « regarder » charge le match. Échap ouvre un menu local (« continuer », « quitter ») ; les menus de
+Écran « en ligne », accueil, cadre « plus » : « regarder » remplace l'accueil par les deux cadres. À droite, les
+matchs en cours, relus toutes les 3 s : joueurs, score, Elo moyen ou « ligue ». La ligne « match < 1 / 3 > » choisit,
+le bouton du bas « regarder » charge le match, « retour » ramène à l'accueil. Échap ouvre un menu local (« continuer », « quitter ») ; les menus de
 l'hôte (mi-temps, fin) s'affichent sans bouton actif. À la fin (8 s après l'écran de fin, ou 3 s sans nouvelles
 de l'hôte), retour seul à la liste. Rien ne compte chez le spectateur (Elo, historique, succès).
 L'hôte voit « Partie classée, 2 spectateurs » dans son salon.

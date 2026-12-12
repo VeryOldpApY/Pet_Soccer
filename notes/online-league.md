@@ -19,6 +19,7 @@ rejoint, on choisit son équipe, on lance, on suit classement et tableau, on **j
 | Ami absent | Chaque journée a un délai choisi par le créateur. À la fin du délai, les matchs pas joués sont simulés. Le créateur peut aussi « passer » la journée tout de suite |
 | Playoffs | But en or à égalité, en solo comme en ligne (à ajouter au match en ligne : `_MOD_VERSION` à monter) |
 | Abandon | Avant le départ : on sort. Après : l'IA reprend l'équipe. Le créateur parti avant le départ ferme la ligue |
+| Joueur parti sans quitter (2026-12-12) | Forfait automatique après **2 journées manquées d'affilée** (match simulé au délai sans qu'il soit venu de la journée) ; le créateur peut aussi le **déclarer forfait** tout de suite. Dans les deux cas, l'IA reprend son équipe comme s'il avait quitté |
 
 ## Phases
 
@@ -80,6 +81,7 @@ a déjà (int), puis la suite. Chaque commande est redite jusqu'à la réponse e
 | 6 `LG_RESULT` | clé, buts de l'équipe qui **reçoit**, de l'invitée | Score d'un match contre l'IA |
 | 7 `LG_PLAY` | clé | « Je joue ce match » (contre l'IA), ou « j'attends l'autre » (redit 3 fois par seconde) |
 | 8 `LG_SKIP` | — | Le créateur passe la journée |
+| 9 `LG_FORFEIT` | équipe (octet) | Le créateur déclare forfait le joueur de cette équipe (ligue lancée, pas lui-même) : comme `LG_LEAVE` pour ce joueur |
 
 `PKT_LEAGUE_INFO` (serveur → jeu), réponse à chacune : numéro du paquet, issue (`LGE_*`), puis si le joueur a une
 ligue : code, drapeaux (créateur, lancée, finie), version de l'état, réglages, secondes avant la fin du délai
@@ -126,6 +128,9 @@ Options de test : `--league-code` (code imposé), `--league-minute` (secondes pa
 4. Ligue lancée : journée en cours, temps avant la fin du délai, mon prochain match (contre l'IA, ou contre un
    ami, nommé). **tableau** ouvre le classement de la ligue (puis le tableau des playoffs), qui se met à jour
    pendant qu'on le regarde. **passer** (créateur) ferme la journée. **quitter** : l'IA reprend l'équipe.
+   Le créateur clique le nom d'un autre joueur (le cadre s'appelle alors « joueurs (clic : forfait) ») : après
+   confirmation, ce joueur est déclaré forfait et l'IA reprend son équipe (zone invisible `ID_MEMBERS` posée sur
+   la liste, clic lu par `MenuOnlineLeague.OnMembersClick`).
    **jouer** : voir phases 3 et 4.
 5. Couleurs : mon équipe en or, celles des autres joueurs en bleu (classement, résultats, tableau, liste des
    joueurs) ; un joueur déconnecté est en gris clair, un joueur parti en gris.
@@ -264,3 +269,20 @@ python server\test_server.py   # serveur par le réseau : 124 points, dont un sc
 - `test_server.py`, « ligue en ligne » : création, entrée par le code, équipe prise, départ, délai dépassé,
   match épargné par le délai, « passer », match entre joueurs par un salon classé (Elo en ligne + ligue),
   abandon, nul en playoffs, fin ; puis « ligue gardée » : serveur relancé, la ligue est là.
+
+## Forfait des absents (2026-12-12)
+
+Un joueur était parti d'une ligue lancée sans cliquer « quitter » : chaque journée attendait le délai pour ses
+matchs. Choix de l'utilisateur : forfait automatique au bout de 2 journées manquées d'affilée, plus un forfait
+déclaré par le créateur.
+
+- `Member.seen` : le joueur a envoyé une commande (même `LG_SYNC`, donc ouvert l'écran de la ligue) pendant la
+  journée en cours. `Member.missed` : journées manquées d'affilée. Les deux sont dans la sauvegarde (une ligue plus
+  ancienne se relit avec 0).
+- Au délai (`Leagues.tick` → `count_missed`) : un joueur dont un match vient d'être simulé et qui n'est pas venu
+  manque la journée ; à `MISSED_LIMIT` (2), `drop` (comme `LG_LEAVE`). Une journée qui change autrement (tous les
+  matchs joués, « passer ») ne compte pas. À chaque nouvelle journée, un joueur venu repart de 0.
+- Seule la présence compte, pas le résultat : l'ami qui attend un absent (« jouer » cliqué) n'est pas compté absent.
+- Créateur absent : déclaré forfait comme les autres, un joueur restant devient créateur. Plus aucun joueur : la
+  ligue est fermée (comme avec « quitter »).
+- Tests : `server\test_league.py` (`test_forfeit`, sans réseau) ; `test_server.py` vérifie le refus à un non-créateur.

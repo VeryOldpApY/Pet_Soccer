@@ -87,6 +87,7 @@ LG_LEAVE = 5  # quitte la ligue ; après le départ, l'IA reprend son équipe
 LG_RESULT = 6  # + clé du match (int), buts de l'équipe qui reçoit, de l'invitée (octets) : match contre l'IA
 LG_PLAY = 7  # + clé du match (int) : je joue ce match (contre l'IA) ou j'attends l'autre joueur (redit 3 fois par seconde)
 LG_SKIP = 8  # le créateur ferme la journée tout de suite : ce qui reste est simulé
+LG_FORFEIT = 9  # + équipe (octet) : le créateur déclare forfait un joueur de la ligue lancée, l'IA reprend son équipe
 
 # PKT_LEAGUE_INFO, issue de la commande
 LGE_NONE = 0
@@ -566,6 +567,8 @@ def read_league(data):
         args["key"], args["goals_host"], args["goals_guest"] = struct.unpack_from(">iBB", data, off)
     elif cmd == LG_PLAY:
         (args["key"],) = struct.unpack_from(">i", data, off)
+    elif cmd == LG_FORFEIT:
+        args["animal"] = data[off]
     return cmd, known, args
 
 
@@ -660,6 +663,8 @@ def make_league(client_id, seq, cmd, known=0, settings=None, animal=0, clothes=0
         body += struct.pack(">iBB", key, goals_host, goals_guest)
     elif cmd == LG_PLAY:
         body += struct.pack(">i", key)
+    elif cmd == LG_FORFEIT:
+        body += bytes([animal])
     return make_lobby(PKT_LEAGUE, client_id, seq, body, secret)
 
 

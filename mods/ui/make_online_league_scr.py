@@ -4,17 +4,33 @@
 #   quitter), puis délai d'une journée et durée des mi-temps (« < valeur > », réglables avant la création) ;
 # - cadre « joueurs » à droite : 14 places sur deux colonnes (nom à gauche, équipe à droite), une ligne pour la
 #   journée et son délai, puis 3 lignes de message ;
+# - ID_MEMBERS, zone invisible sur les joueurs : le créateur d'une ligue lancée y clique un joueur (forfait) ;
 # - boutons ID_OK (« lancer », « jouer ») et ID_CANCEL (« retour ») en bas.
 # Mêmes briques que l'écran « en ligne » (make_online_scr.py). Voir notes/online-league.md.
 # Usage : python mods/ui/make_online_league_scr.py  ->  mods/data/Data/Menu/scr/OnlineLeague*.scr
 import os
 
 from make_online_scr import (ACTION_HEIGHT, ACTION_WIDTH, CENTER, LEFT, OUT_DIR, RIGHT, ROW_H, SMALL, block, clone,
-                             first, frame, indent_block, read, row, spread_menu, static)
+                             common, first, frame, indent_block, read, row, spread_menu, static)
 
 MEMBERS = 14  # ModOnlineLeague._MAX_MEMBERS
 MEMBER_ROWS = 7
 MSG_ROWS = 3  # MenuOnlineLeague._MSG_ROWS
+# coin de P_Menu.png entièrement transparent (16 x 16 px) : la zone cliquable des joueurs ne se voit pas
+CLEAR_RECT = 'TextureRect("data/menu/p_menu.png",1024.0,1024.0,1000.0,8.0,1016.0,24.0)'
+
+
+def members_button(roman):
+    """Zone invisible sur la liste des joueurs : le créateur clique un joueur pour le déclarer forfait. Le clic est
+    lu dans MenuOnlineLeague (comme la carte de l'écran Tactique). Cachée pour les autres."""
+    body = [
+        "Checked(0)", "Disabled(0)", "CanCallPress(0)", "CanCheck(0)", "MouseLeaveDestroyFocus(1)",
+        'CheckSound("data/sounds/click")', CLEAR_RECT.replace("TextureRect", "TextureCheckedRect"),
+        "CallPressPeriod(0.1)", "DoubleClick(0.3)", "Command(1)", "Notify(1)", "CanFocus(0)",
+        "SelKeyUp(0)", "SelKeyDown(0)", 'Text("")', "TextColor(1.0,1.0,1.0)", 'Font("%s")' % roman,
+        "TextPosFlags(34)",
+    ] + common(0.03, 0.09, 0.5, 0.3, mouse=1) + [CLEAR_RECT]
+    return ['Button("UIButton","ID_MEMBERS","","Specific")', "{"] + body + ["}// [UIButton] ID_MEMBERS"]
 
 
 def build(res):
@@ -60,6 +76,7 @@ def build(res):
         y = round(0.1 + r * 0.061, 4)
         right.append(static("ID_P%d_NAME" % i, "", SMALL, LEFT, x, y, 0.16, 0.04))
         right.append(static("ID_P%d_TEAM" % i, "", SMALL, RIGHT, round(x + 0.25, 4), y, 0.09, 0.04))
+    right.append(members_button(roman))  # après les joueurs : par-dessus
     right.append(static("ID_ROUND", "", SMALL, CENTER, 0.012, 0.545, 0.52, 0.045))
     for r in range(MSG_ROWS):
         right.append(static("ID_MSG%d" % r, "", SMALL, CENTER, 0.012, round(0.64 + r * 0.085, 4), 0.52, 0.045))

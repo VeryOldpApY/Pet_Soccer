@@ -1,6 +1,17 @@
 ## Pet Soccer Online
 
-### Correctif de la 2.9.6
+### Nouveautés de la 2.10
+
+- **En ligne : nouvel écran d'accueil.** Le gros bouton vert « partie rapide » lance une partie classée. En
+  dessous : « entre amis » (code, rejoindre, créer) et « plus » (ligue, regarder). Ton rang et ton Elo restent
+  affichés ; le classement complet est sur le site.
+- **Ligue en ligne : forfait des absents.** Un joueur qui ne vient pas pendant **2 journées d'affilée** est déclaré
+  forfait tout seul, et l'IA reprend son équipe. Le créateur peut aussi le déclarer forfait tout de suite : clic
+  sur son nom dans la liste des joueurs.
+- **Nouveau profil : toutes les équipes sont disponibles** dès le départ.
+- La 2.10 joue en ligne avec toutes les 2.9 (le forfait de ligue demande le serveur à jour).
+
+### Rappel de la 2.9.6
 
 - **Discord : la bonne équipe quand tu commences à droite.** Hors ligne, si ton équipe était à droite au coup
   d'envoi (en championnat, par exemple), ton statut Discord montrait l'équipe adverse en grand et le score à
@@ -46,7 +57,7 @@
 
 ### À savoir
 
-- Compatible en ligne avec la 2.9, la 2.9.1, la 2.9.2 et la 2.9.3. La mise à jour se fait toute seule au prochain lancement par le
+- Compatible en ligne avec toutes les 2.9. La mise à jour se fait toute seule au prochain lancement par le
   raccourci « Pet Soccer (mod) ».
 
 ### Nouveau joueur : installer

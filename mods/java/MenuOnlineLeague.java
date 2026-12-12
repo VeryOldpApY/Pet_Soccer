@@ -5,6 +5,7 @@
 // - ligue lancée : journée et délai, mon prochain match, « classement » (MenuLeague / MenuLeagueBracket), « passer »
 //   la journée (créateur), « quitter » (l'IA reprend mon équipe), « jouer » : contre l'IA, le match en solo ;
 //   contre un ami, l'attente de son « jouer », puis le match en ligne dans le salon ouvert par le serveur.
+//   Le créateur clique un autre joueur (zone invisible ID_MEMBERS) pour le déclarer forfait : l'IA reprend son équipe.
 // L'état vient du serveur : l'écran se relit 5 fois par seconde (Tick). Écran généré par
 // mods/ui/make_online_league_scr.py, voir notes/online-league.md.
 public class MenuOnlineLeague extends SoccerUserInterface {
@@ -12,6 +13,7 @@ public class MenuOnlineLeague extends SoccerUserInterface {
    static final float _TICK = 0.2F;
    static final int DLG_LEAVE = 61;
    static final int DLG_SKIP = 62;
+   static final int DLG_FORFEIT = 63;
    static final int _STATE_NONE = 0;
    static final int _STATE_LOBBY = 1;
    static final int _STATE_STARTED = 2;
@@ -40,6 +42,9 @@ public class MenuOnlineLeague extends SoccerUserInterface {
    UIStatic[] m_tMsg = new UIStatic[_MSG_ROWS];
    UIButton m_cOk = null;
    UIButton m_cBack = null;
+   UIWindow m_cMembers = null; // zone invisible sur les joueurs : clic du créateur = forfait
+   UIStatic m_cPlayersFrame = null;
+   int m_nForfeitAnimal = -1; // équipe du joueur que le créateur veut déclarer forfait (dialogue ouvert)
    java.util.Hashtable m_tShown = new java.util.Hashtable(); // élément -> dernier texte (et couleur) affiché
    int m_nWasState = -1;
    boolean m_bBadCode = false;
@@ -70,6 +75,8 @@ public class MenuOnlineLeague extends SoccerUserInterface {
       }
 
       this.m_cRound = (UIStatic)this.GetElem("ID_ROUND");
+      this.m_cMembers = this.GetElem("ID_MEMBERS");
+      this.m_cPlayersFrame = (UIStatic)this.GetElem("ID_FRAME_PLAYERS");
 
       for (int i = 0; i < _MSG_ROWS; i++) {
          this.m_tMsg[i] = (UIStatic)this.GetElem("ID_MSG" + i);
@@ -313,6 +320,10 @@ public class MenuOnlineLeague extends SoccerUserInterface {
       }
 
       this.SetButton(this.m_cBack, T("MenuBack"), true, true);
+      // le créateur d'une ligue lancée peut déclarer forfait un joueur : zone cliquable et titre du cadre
+      boolean bForfeit = nState == _STATE_STARTED && bOwner && !ModOnlineLeague.IsOver() && this.ForfeitTarget(-1);
+      this.ShowWindow(this.m_cMembers, bForfeit);
+      this.Set(this.m_cPlayersFrame, T(bForfeit ? "LeagueOnPlayersOwner" : "LeagueOnPlayers"));
       // les réglages ne se changent qu'avant la création
       Boolean bArrows = new Boolean(nState == _STATE_NONE);
 
@@ -325,6 +336,65 @@ public class MenuOnlineLeague extends SoccerUserInterface {
             } else {
                w.Hide();
             }
+         }
+      }
+   }
+
+   // Montre ou cache un élément, seulement quand ça change
+   void ShowWindow(UIWindow w, boolean bShown) {
+      Boolean b = new Boolean(bShown);
+      if (w != null && !b.equals(this.m_tShown.get(w))) {
+         this.m_tShown.put(w, b);
+         if (bShown) {
+            w.Show();
+         } else {
+            w.Hide();
+         }
+      }
+   }
+
+   // Le membre i peut être déclaré forfait (un autre joueur, encore dans la ligue) ; i = -1 : il y en a un
+   boolean ForfeitTarget(int i) {
+      if (i < 0) {
+         for (int j = 0; j < ModOnlineLeague.m_nMembers; j++) {
+            if (this.ForfeitTarget(j)) {
+               return true;
+            }
+         }
+
+         return false;
+      }
+
+      int nFlags = ModOnlineLeague.m_tMember[i];
+      return i < ModOnlineLeague.m_nMembers && (nFlags & (ModOnlineLeague._LGM_ME | ModOnlineLeague._LGM_LEFT)) == 0;
+   }
+
+   // Clic du créateur dans la liste des joueurs : la ligne sous le curseur (nom puis équipe), puis la confirmation
+   void OnMembersClick() {
+      Vector vCursor = this.GetCursorPos();
+      if (vCursor == null || this.GetState() != _STATE_STARTED || !ModOnlineLeague.IsOwner() || ModOnlineLeague.IsOver()) {
+         return;
+      }
+
+      for (int i = 0; i < ModOnlineLeague.m_nMembers && i < ModOnlineLeague._MAX_MEMBERS; i++) {
+         UIStatic cName = this.m_tName[i];
+         UIStatic cTeam = this.m_tTeam[i];
+         if (cName == null || cTeam == null) {
+            continue;
+         }
+
+         float fH = cName.GetRealSize().fY;
+         float fX0 = cName.GetRealX();
+         float fX1 = cTeam.GetRealX() + cTeam.GetRealSize().fX;
+         float fY0 = cName.GetRealY() - fH * 0.15F;
+         float fY1 = cName.GetRealY() + fH * 1.15F;
+         if (vCursor.fX >= fX0 && vCursor.fX <= fX1 && vCursor.fY >= fY0 && vCursor.fY <= fY1) {
+            if (this.ForfeitTarget(i)) {
+               this.m_nForfeitAnimal = ModOnlineLeague.m_tAnimal[i];
+               this.YesNoDialog(DLG_FORFEIT, T("LeagueOnForfeitTitle"), ModOnlineLeague.m_tName[i] + T("LeagueOnForfeitAsk"), null, null);
+            }
+
+            return;
          }
       }
    }
@@ -552,6 +622,9 @@ public class MenuOnlineLeague extends SoccerUserInterface {
          ModOnlineLeague.Leave();
       } else if (nID == DLG_SKIP) {
          ModOnlineLeague.Skip();
+      } else if (nID == DLG_FORFEIT && this.m_nForfeitAnimal >= 0) {
+         ModOnlineLeague.Forfeit(this.m_nForfeitAnimal);
+         this.m_nForfeitAnimal = -1;
       }
 
       this.Refresh();
@@ -588,6 +661,8 @@ public class MenuOnlineLeague extends SoccerUserInterface {
          this.OnAction2();
       } else if (sId.equals("ID_ACTION3")) {
          this.OnAction3();
+      } else if (sId.equals("ID_MEMBERS")) {
+         this.OnMembersClick();
       } else if (nDelta != 0 && this.GetState() == _STATE_NONE) {
          // réglages de la ligue à créer
          if (sId.startsWith("ID_DELAY_")) {

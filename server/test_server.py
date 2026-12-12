@@ -992,12 +992,15 @@ def test_league(port):
         if not skip_tested:
             skip_tested = True
             check("seule la créatrice passe une journée", b.league(P.LG_SKIP)["error"] == P.LGE_NOT_OWNER)
+            check("seule la créatrice déclare forfait un joueur", b.league(P.LG_FORFEIT, animal=3)["error"] == P.LGE_NOT_OWNER
+                  and not league_sync(a)["members"][0]["flags"] & P.LGM_LEFT)
             info = a.league(P.LG_SKIP)
             after = read_save(info["league"]["state"])
             check("la créatrice passe la journée : ce qui reste est simulé",
                   (after["phase"], after["round"], after["day"]) != (save["phase"], save["round"], save["day"]))
             continue
-        if met and not abandon_tested and save["phase"] == 0:
+        # (en ligue ou en playoffs : le calendrier est tiré au hasard, ils peuvent se rencontrer à la dernière journée)
+        if met and not abandon_tested and save["phase"] in (0, 1):
             abandon_tested = True
             b.league(P.LG_LEAVE)
             check("Bob abandonne : il n'a plus de ligue", league_sync(b) is None)
